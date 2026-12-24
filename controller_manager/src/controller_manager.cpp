@@ -410,10 +410,21 @@ void ControllerManager::init_controller_manager()
     "Controller Manager Activity", this,
     &ControllerManager::controller_manager_diagnostic_callback);
 
+  // The registry exists even without publishing: interfaces and controllers register their
+  // variables in it and warn about every single one if it is missing.
   INITIALIZE_ROS2_CONTROL_INTROSPECTION_REGISTRY(
     this, hardware_interface::DEFAULT_INTROSPECTION_TOPIC,
     hardware_interface::DEFAULT_REGISTRY_KEY);
-  START_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(hardware_interface::DEFAULT_REGISTRY_KEY);
+  if (introspection_enabled_)
+  {
+    START_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(hardware_interface::DEFAULT_REGISTRY_KEY);
+  }
+  else
+  {
+    RCLCPP_INFO(
+      get_logger(), "Introspection is off (enable_introspection: false), '%s' stays silent.",
+      hardware_interface::DEFAULT_INTROSPECTION_TOPIC);
+  }
 
   // Add on_shutdown callback to stop the controller manager
   rclcpp::Context::SharedPtr context = this->get_node_base_interface()->get_context();
@@ -448,6 +459,7 @@ void ControllerManager::initialize_parameters()
       this->get_node_parameters_interface(), this->get_logger());
     params_ = std::make_shared<controller_manager::Params>(cm_param_listener_->get_params());
     update_rate_ = static_cast<unsigned int>(params_->update_rate);
+    introspection_enabled_ = params_->enable_introspection;
   }
   catch (const std::exception & e)
   {
@@ -2708,7 +2720,11 @@ controller_interface::return_type ControllerManager::update(
     manage_switch();
   }
 
-  PUBLISH_ROS2_CONTROL_INTROSPECTION_DATA_ASYNC(hardware_interface::DEFAULT_REGISTRY_KEY);
+  // publishAsync() would start the missing publisher thread itself, from this real-time loop
+  if (introspection_enabled_)
+  {
+    PUBLISH_ROS2_CONTROL_INTROSPECTION_DATA_ASYNC(hardware_interface::DEFAULT_REGISTRY_KEY);
+  }
 
   return ret;
 }

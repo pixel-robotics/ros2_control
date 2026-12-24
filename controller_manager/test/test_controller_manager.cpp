@@ -13,13 +13,16 @@
 // limitations under the License.
 
 #include <gmock/gmock.h>
+#include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "controller_manager/controller_manager.hpp"
 #include "controller_manager_test_common.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
+#include "pal_statistics_msgs/msg/statistics_values.hpp"
 #include "test_chainable_controller/test_chainable_controller.hpp"
 #include "test_controller/test_controller.hpp"
 
@@ -59,6 +62,49 @@ TEST_F(TestControllerManagerRobotDescription, controller_robot_description_updat
     ros2_control_test_assets::minimal_robot_missing_state_keys_urdf,
     test_controller2->get_robot_description());
 }
+
+class TestControllerManagerIntrospection
+: public ControllerManagerFixture<controller_manager::ControllerManager>,
+  public testing::WithParamInterface<bool>
+{
+};
+
+TEST_P(TestControllerManagerIntrospection, publishes_values_only_when_enabled)
+{
+  const bool enabled = GetParam();
+  cm_.reset();
+  auto options = controller_manager::get_cm_node_options();
+  options.parameter_overrides({{"enable_introspection", enabled}});
+  cm_ = std::make_shared<controller_manager::ControllerManager>(
+    std::make_unique<hardware_interface::ResourceManager>(
+      rm_node_->get_node_clock_interface(), rm_node_->get_node_logging_interface()),
+    executor_, TEST_CM_NAME, "", options);
+  pass_robot_description_to_cm_and_rm();
+
+  auto node = std::make_shared<rclcpp::Node>("introspection_listener");
+  int received = 0;
+  auto subscription = node->create_subscription<pal_statistics_msgs::msg::StatisticsValues>(
+    std::string("/") + TEST_CM_NAME + "/introspection_data/values", rclcpp::QoS(10).best_effort(),
+    [&received](const pal_statistics_msgs::msg::StatisticsValues &) { ++received; });
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (subscription->get_publisher_count() == 0 && std::chrono::steady_clock::now() < deadline)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  // the topic is advertised in both cases, so the silence below is not a missing connection
+  ASSERT_EQ(1u, subscription->get_publisher_count());
+
+  ControllerManagerRunner cm_runner(this);
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(enabled ? 10 : 1);
+  while (received == 0 && std::chrono::steady_clock::now() < end)
+  {
+    rclcpp::spin_some(node);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_EQ(enabled, received > 0);
+}
+
+INSTANTIATE_TEST_SUITE_P(enabled_and_disabled, TestControllerManagerIntrospection, testing::Bool());
 
 TEST_P(TestControllerManagerWithStrictness, controller_lifecycle)
 {
