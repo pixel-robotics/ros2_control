@@ -6,6 +6,13 @@ controller_manager:
     description: "The frequency of controller manager's real-time update loop. This loop reads states from hardware, updates controllers and writes commands to hardware."
   }
 
+  enable_introspection: {
+    type: bool,
+    default_value: true,
+    read_only: true,
+    description: "If false, the controller manager publishes nothing on the ``~/introspection_data`` topics: it neither starts the publisher thread, which polls at 2 kHz whether or not anybody subscribes, nor copies the registered values in the real-time update loop. Set it to false where nobody reads these topics."
+  }
+
   hardware_components_initial_state:
     unconfigured: {
       type: string_array,

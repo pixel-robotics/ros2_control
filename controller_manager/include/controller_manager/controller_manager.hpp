@@ -454,6 +454,8 @@ private:
 
   std::shared_ptr<controller_manager::ParamListener> cm_param_listener_;
   std::shared_ptr<controller_manager::Params> params_;
+  // read in the real-time loop, params_ is refreshed by the diagnostics callback
+  bool introspection_enabled_ = true;
   diagnostic_updater::Updater diagnostics_updater_;
 
   std::shared_ptr<rclcpp::Executor> executor_;
